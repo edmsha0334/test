@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEON LINK // UNIVERSAL</title>
+    
+    <!-- LIBRARIES -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.4.7/peerjs.min.js"></script>
+
+    <style>
+        /* --- THEME --- */
+        :root {
+            --bg: #101014;
+            --sidebar: #18181c;
+            --primary: #ff00ee;    /* Purple */
+            --secondary: #00cec9;  /* Teal */
+            --text: #e0e0e0;
+            --bubble-me: #6c5ce7;
+            --bubble-other: #2d3436;
+            --danger: #ff4757; 
+            --admin-gold: #f1c40f; /* Yellow for Admin */    
+        }
+
+        body {
+            margin: 0; background-color: var(--bg); color: var(--text);
+            font-family: 'Segoe UI', sans-serif; height: 100vh;
+            display: flex; flex-direction: column; overflow: hidden;
+        }
+
+        /* --- MANDATORY UPDATE OVERLAY --- */
+        #update-lock-screen {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.98); z-index: 9999;
+            flex-direction: column; justify-content: center; align-items: center;
+            text-align: center;
+        }
+        .update-box {
+            border: 1px solid var(--danger); padding: 40px; border-radius: 12px;
+            background: #1a0f0f; max-width: 400px;
+            box-shadow: 0 0 50px rgba(255, 71, 87, 0.2);
+        }
+        .update-btn {
+            background: var(--danger); color: white; padding: 15px 30px;
+            font-size: 18px; font-weight: bold; border-radius: 6px;
+            text-decoration: none; display: inline-block; margin-top: 20px;
+            animation: pulse 2s infinite; cursor: pointer;
+        }
+        @keyframes pulse { 0% {box-shadow: 0 0 0 0 rgba(255, 71, 87, 0.7);} 70% {box-shadow: 0 0 0 10px rgba(255, 71, 87, 0);} 100% {box-shadow: 0 0 0 0 rgba(255, 71, 87, 0);} }
+
+        /* --- LAYOUT UTILS --- */
+        .page-section { display: none; width: 100%; height: 100%; flex-direction: column; }
+        .active-page { display: flex !important; }
+        button { cursor: pointer; transition: 0.2s; border: none; outline: none; }
+
+        /* --- LOGIN & HUB --- */
+        .center-wrapper { display: flex; align-items: center; justify-content: center; height: 100%; }
+        .box {
+            background: var(--sidebar); padding: 40px; width: 320px;
+            border-radius: 12px; text-align: center; border: 1px solid #333;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            display: flex; flex-direction: column; gap: 10px; position: relative;
+        }
+        input {
+            width: 100%; padding: 12px; margin: 5px 0; background: #000;
+            border: 1px solid #444; color: white; border-radius: 6px;
+            text-align: center; box-sizing: border-box; font-size: 16px;
+        }
+        .main-btn {
+            width: 100%; padding: 12px; margin-top: 5px;
+            background: linear-gradient(90deg, var(--primary), var(--secondary));
+            color: white; border-radius: 6px; font-weight: bold; font-size: 16px;
+        }
+        .main-btn:hover { transform: scale(1.02); }
+        .main-btn:active { transform: scale(0.98); }
+
+        /* --- ADMIN PANEL SPECIFIC --- */
+        .admin-header { color: var(--admin-gold); letter-spacing: 2px; border-bottom: 1px solid var(--admin-gold); padding-bottom: 10px; margin-bottom: 20px;}
+        .admin-label { font-size: 12px; color: #888; text-transform: uppercase; margin-top: 15px; display: block; text-align: left; }
+        .admin-btn {
+            width: 100%; padding: 15px; margin-top: 20px;
+            background: var(--admin-gold); color: black; border-radius: 6px; 
+            font-weight: bold; font-size: 14px; text-transform: uppercase;
+        }
+
+        /* --- TABS (JOIN/CREATE) --- */
+        .tab-container {
+            display: flex; background: #000; border-radius: 6px; 
+            border: 1px solid #333; margin-bottom: 10px; overflow: hidden;
+        }
+        .tab-btn {
+            flex: 1; padding: 10px; font-size: 12px; font-weight: bold;
+            background: transparent; color: #666; 
+        }
+        .tab-btn.active {
+            background: #222; color: var(--secondary);
+            box-shadow: inset 0 -2px 0 var(--secondary);
+        }
+
+        /* --- VISIBILITY TOGGLES --- */
+        .vis-wrapper, #creator-controls {
+            display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px;
+        }
+        #creator-controls { display: none; margin-bottom: 15px; } 
+        .vis-wrapper { display: none; } 
+
+        .vis-toggle-container {
+            display: flex; gap: 5px; background: #000; padding: 4px;
+            border-radius: 6px; border: 1px solid #333;
+        }
+        .vis-btn {
+            flex: 1; padding: 8px; font-size: 12px; font-weight: bold;
+            background: transparent; color: #666; border-radius: 4px;
+        }
+        .vis-btn.active { background: var(--sidebar); color: var(--text); border: 1px solid #333; }
+        .vis-btn.active.public { color: var(--secondary); border-color: var(--secondary); }
+        
+        /* --- SERVER LIST --- */
+        .server-list-box {
+            margin-top: 15px; border-top: 1px solid #333; padding-top: 15px;
+            max-height: 150px; overflow-y: auto; text-align: left;
+        }
+        .server-item {
+            background: #0a0a0d; padding: 8px; border: 1px solid #333;
+            margin-bottom: 5px; border-radius: 4px; font-size: 12px;
+            display: flex; justify-content: space-between; cursor: pointer;
+            transition: 0.2s;
+        }
+        .server-item:hover { border-color: var(--secondary); color: white; }
+        .server-count { color: var(--primary); font-weight: bold; }
+        
+        /* ADMIN STYLES */
+        .server-item.admin-detected { border: 1px solid var(--danger); }
+        .server-item.admin-detected span { color: var(--danger); }
+
+        /* --- APPROVAL MODAL --- */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8); z-index: 100;
+            display: none; align-items: center; justify-content: center;
+        }
+        .modal-box {
+            background: var(--sidebar); border: 1px solid var(--primary);
+            padding: 20px; width: 280px; text-align: center; border-radius: 8px;
+            box-shadow: 0 0 20px rgba(255, 0, 238, 0.3);
+        }
+        .modal-actions { display: flex; gap: 10px; margin-top: 15px; }
+        .btn-deny { background: #333; color: #fff; flex: 1; padding: 10px; border-radius: 4px; font-weight: bold; }
+        .btn-accept { background: var(--primary); color: #fff; flex: 1; padding: 10px; border-radius: 4px; font-weight: bold; }
+
+        /* --- HEADER --- */
+        header {
+            background: var(--sidebar); padding: 15px; border-bottom: 1px solid #333;
+            display: flex; justify-content: space-between; align-items: center; z-index: 20; height: 50px;
+            position: relative; 
+        }
+        .nav-btn { background: transparent; color: #888; font-size: 14px; display: flex; align-items: center; gap: 5px; }
+        .nav-btn:hover { color: white; }
+        
+        .dynamic-title { position: absolute; left: 50%; transform: translateX(-50%); font-weight: bold; transition: transform 0.3s ease; }
+        .static-center-title { position: absolute; left: 50%; transform: translateX(-50%); font-weight: bold; }
+
+        .chat-toggle-wrapper { position: relative; z-index: 2; }
+        .notification-badge {
+            position: absolute; top: -8px; right: -8px;
+            background-color: var(--danger); color: white;
+            border-radius: 50%; padding: 2px 6px; font-size: 11px; font-weight: bold;
+            box-shadow: 0 0 5px rgba(0,0,0,0.5); display: none; border: 1px solid #fff;
+        }
+        .chat-btn {
+            background: var(--primary); color: white; border-radius: 4px; 
+            padding: 6px 12px; font-size: 12px; font-weight: bold;
+            display: flex; align-items: center; gap: 5px;
+        }
+
+        /* --- USER LIST & CHAT & VIDEO --- */
+        .user-list-title { color: var(--secondary); font-size: 12px; font-weight: bold; margin-bottom: 10px; letter-spacing: 1px; white-space: nowrap; }
+        .user-item { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; color: #aaa; width: 100%; }
+        .online-dot { min-width: 8px; height: 8px; border-radius: 50%; transition: background 0.3s, box-shadow 0.3s; }
+        .user-name { flex-grow: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .status-badge { font-size: 9px; padding: 2px 5px; border-radius: 3px; font-weight: bold; }
+        .status-HUB { color: #888; border: 1px solid #444; }
+        .status-CHAT { color: var(--secondary); border: 1px solid var(--secondary); }
+        .status-VIDEO { color: var(--primary); border: 1px solid var(--primary); }
+
+        .chat-history-box { flex-grow: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+        .message { max-width: 80%; padding: 10px 14px; border-radius: 12px; font-size: 14px; word-wrap: break-word; }
+        .me { align-self: flex-end; background: var(--primary); color: white; border-bottom-right-radius: 2px; }
+        .other { align-self: flex-start; background: var(--bubble-other); color: #ddd; border-bottom-left-radius: 2px; }
+        .message.emoji-only { background: transparent !important; box-shadow: none !important; font-size: 40px; padding: 0 5px; line-height: 1.2; }
+        .sender-name { font-size: 10px; color: #888; margin-bottom: 2px; }
+        .chat-input-area { padding: 15px; background: var(--sidebar); border-top: 1px solid #333; display: flex; gap: 10px; }
+
+        .flex-container { display: flex; height: calc(100% - 81px); width: 100%; overflow: hidden; }
+        .collapsible-sidebar {
+            background: #0a0a0d; border-right: 1px solid #333; border-left: 1px solid #333;
+            display: flex; flex-direction: column;
+            transition: width 0.3s ease, min-width 0.3s ease, padding 0.3s ease, opacity 0.2s;
+            overflow: hidden;
+        }
+        .sidebar-left { width: 220px; min-width: 220px; padding: 15px; }
+        .sidebar-left.closed { width: 0; min-width: 0; padding-left: 0; padding-right: 0; border: none; opacity: 0; }
+        .sidebar-right { width: 320px; min-width: 320px; background: var(--sidebar); border-left: 1px solid #333; }
+        .sidebar-right.closed { width: 0; min-width: 0; border: none; }
+
+        .video-main-area {
+            flex-grow: 1; background: #000; padding: 10px; overflow-y: auto;
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); 
+            grid-auto-rows: min-content; gap: 10px; align-content: center;
+            transition: all 0.3s ease; 
+        }
+        .vid-wrapper { 
+            position: relative; background: #111; border-radius: 8px; 
+            overflow: hidden; border: 1px solid #333; aspect-ratio: 4/3; width: 100%;
+        }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        .vid-name {
+            position: absolute; bottom: 8px; left: 8px;
+            background: rgba(0,0,0,0.7); color: white; padding: 4px 8px;
+            font-size: 11px; border-radius: 4px;
+        }
+
+        @media (max-width: 700px) {
+            .flex-container { flex-direction: column; }
+            .sidebar-left, .sidebar-right { width: 100%; min-width: 100%; height: auto; border: none; border-bottom: 1px solid #333; }
+            .sidebar-left.closed, .sidebar-right.closed { height: 0; overflow: hidden; padding: 0; }
+            .video-main-area { grid-template-columns: 1fr; }
+            .dynamic-title { position: static; transform: none; } 
+        }
+    </style>
+</head>
+<body>
+
+    <!-- LOCK SCREEN (SHOWN WHEN VERSION IS OLD) -->
+    <div id="update-lock-screen">
+        <div class="update-box">
+            <h1 style="color:var(--danger); margin:0 0 10px 0;">SYSTEM LOCKED</h1>
+            <p style="color:#aaa; margin-bottom: 20px; font-size:14px;">
+                MANDATORY UPDATE REQUIRED<br>
+                Current: v<span id="old-ver-disp"></span> // Required: v<span id="new-ver-disp"></span>
+            </p>
+            <a id="update-link" href="#" class="update-btn" target="_blank">DOWNLOAD UPDATE</a>
+        </div>
+    </div>
+
+    <!-- APPROVAL MODAL -->
+    <div id="request-modal" class="modal-overlay">
+        <div class="modal-box">
+            <h3 style="color:var(--text); margin:0;">JOIN REQUEST</h3>
+            <p id="request-text" style="color:#aaa; font-size:13px; margin:10px 0;">User wants to join.</p>
+            <div class="modal-actions">
+                <button class="btn-deny" onclick="handleRequestDecision(false)">DENY</button>
+                <button class="btn-accept" onclick="handleRequestDecision(true)">ACCEPT</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 1. LOGIN -->
+    <div id="login-page" class="page-section active-page">
+        <div class="center-wrapper">
+            <div class="box">
+                <h2>NEON LINK <span style="font-size:12px; color:var(--secondary)">v<span id="ver-tag"></span></span></h2>
+                
+                <div class="tab-container">
+                    <button id="tab-join" class="tab-btn active" onclick="setMode('JOIN')">JOIN ROOM</button>
+                    <button id="tab-create" class="tab-btn" onclick="setMode('CREATE')">CREATE ROOM</button>
+                </div>
+
+                <input type="text" id="username" placeholder="Nickname">
+                <input type="text" id="room" placeholder="Room Name">
+                
+                <div id="create-options" class="vis-wrapper">
+                    <div style="font-size:10px; color:#666; text-align:left;">INITIAL VISIBILITY</div>
+                    <div class="vis-toggle-container">
+                        <button id="vis-login-private" class="vis-btn" onclick="setLoginVisibility(false)">🔒 PRIVATE</button>
+                        <button id="vis-login-public" class="vis-btn active public" onclick="setLoginVisibility(true)">🌐 PUBLIC</button>
+                    </div>
+                </div>
+
+                <button class="main-btn" onclick="login()">ENTER</button>
+                <div id="status-log" style="margin-top:10px; font-size:11px; color:#666;">CONNECTING TO GLOBAL...</div>
+                
+                <div class="server-list-box" id="server-list">
+                    <div style="font-size:10px; color:#666; margin-bottom:5px;">PUBLIC SERVER LIST</div>
+                    <div id="server-entries">
+                        <div style="font-size:11px; color:#444; font-style:italic;">Searching...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. ADMIN PANEL (SECRET) -->
+    <div id="admin-update-page" class="page-section">
+        <div class="center-wrapper">
+            <div class="box" style="border-color: var(--admin-gold);">
+                <div class="admin-header">UPDATE CONTROL</div>
+                
+                <span class="admin-label">Force New Version Number</span>
+                <input type="text" id="admin-new-ver" placeholder="e.g. 5.1">
+                
+                <span class="admin-label">New File URL</span>
+                <input type="text" id="admin-new-url" placeholder="https://your-site.com/index.html">
+                
+                <button class="admin-btn" onclick="broadcastUpdate()">⚠ BROADCAST UPDATE ⚠</button>
+                <div id="admin-log" style="margin-top:10px; font-size:11px; color:#666;">WAITING FOR COMMAND</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. HUB -->
+    <div id="hub-page" class="page-section">
+        <div class="center-wrapper">
+            <div class="box">
+                <h2>HUB // <span id="display-room">---</span></h2>
+                
+                <div id="creator-controls">
+                    <div style="text-align:left; font-size:10px; color:#666; margin-bottom:2px;">SERVER VISIBILITY</div>
+                    <div class="vis-toggle-container">
+                        <button id="vis-hub-private" class="vis-btn" onclick="setHubVisibility(false)">🔒 PRIVATE</button>
+                        <button id="vis-hub-public" class="vis-btn active public" onclick="setHubVisibility(true)">🌐 PUBLIC</button>
+                    </div>
+                </div>
+
+                <div style="margin-bottom:15px; font-size:12px; color:#666;" id="hub-subtitle"></div>
+                <button class="main-btn" onclick="goToPage('chat-page')" style="margin-bottom:10px;">TEXT CHANNEL</button>
+                <button class="main-btn" onclick="enterVideoMode()">GROUP VIDEO</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. CHAT -->
+    <div id="chat-page" class="page-section">
+        <header>
+            <div style="display:flex; gap:10px; align-items: center; z-index:2;">
+                <button class="nav-btn" onclick="goToPage('hub-page')">⇦ BACK</button>
+                <button class="nav-btn" onclick="toggleId('text-users')" title="Toggle Users">👥 USERS</button>
+            </div>
+            <div id="chat-header-title" class="dynamic-title"># GLOBAL_CHAT</div>
+            <div style="width:30px"></div>
+        </header>
+
+        <div class="flex-container">
+            <div id="text-users" class="collapsible-sidebar sidebar-left">
+                <div class="user-list-title">ONLINE USERS</div>
+                <div class="user-list-container"></div>
+            </div>
+            <div style="flex:1; display:flex; flex-direction:column; background:var(--bg);">
+                <div id="main-chat-history" class="chat-history-box"></div>
+                <div class="chat-input-area">
+                    <input type="text" id="msg-input" placeholder="Type message..." style="margin:0; text-align:left;">
+                    <button class="main-btn" style="width:60px; margin:0;" onclick="sendChat('msg-input')">➤</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 5. VIDEO -->
+    <div id="video-page" class="page-section">
+        <header>
+            <div style="display:flex; gap:15px; align-items: center; z-index:2;">
+                <button class="nav-btn" onclick="leaveVideoMode()">⇦ LEAVE</button>
+                <button class="nav-btn" onclick="toggleId('video-users')" title="Toggle Users">👥 USERS</button>
+            </div>
+            
+            <div class="static-center-title" style="color:var(--secondary);">LIVE FEED</div>
+            
+            <div class="chat-toggle-wrapper">
+                <button onclick="toggleId('video-chat')" class="chat-btn">
+                    <span>💬 CHAT</span>
+                </button>
+                <div id="notification-badge" class="notification-badge">0</div>
+            </div>
+        </header>
+
+        <div class="flex-container">
+            <div id="video-users" class="collapsible-sidebar sidebar-left closed">
+                <div class="user-list-title">CALL PARTICIPANTS</div>
+                <div class="user-list-container"></div>
+            </div>
+            <div id="grid" class="video-main-area"></div>
+            <div id="video-chat" class="collapsible-sidebar sidebar-right closed">
+                <div style="padding:15px; background:#0a0a0d; border-bottom:1px solid #333; font-weight:bold; font-size:12px; color:#888;">CALL CHAT</div>
+                <div id="video-chat-history" class="chat-history-box" style="background:#111;"></div>
+                <div class="chat-input-area" style="background:#0a0a0d;">
+                    <input type="text" id="vid-msg-input" placeholder="Type here..." style="margin:0; text-align:left;">
+                    <button class="main-btn" style="width:50px; margin:0;" onclick="sendChat('vid-msg-input')">➤</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIG ---
+        const CURRENT_VERSION = 5.0; // CHANGE THIS WHEN RELEASING NEW FILE
+        const ADMIN_ROOM_KEY = "Admin1234.allow"; // Room Name to enter Update Mode
+        const UPDATE_TOPIC = "neon_mesh_updates/ALL"; // Universal update channel
+        
+        const MQTT_BROKER = "broker.emqx.io";
+        const MQTT_PORT = 8084;
+        const BASE_TOPIC_PREFIX = "neon_mesh_v5.0/";
+        const GLOBAL_TOPIC = "neon_mesh_v5.0_global_lobby"; 
+        const REPLY_PREFIX = "neon_mesh_v5.0_reply/";
+
+        // --- STATE ---
+        let mqtt;
+        let peer;
+        let myName = "";
+        let myRole = "USER"; // USER or ADMIN
+        let roomName = "";
+        let roomTopic = "";
+        let myPeerId = "";
+        let localStream = null;
+        let myStatus = "HUB"; 
+        let onlineUsers = {}; 
+        let unreadCount = 0;
+        
+        let appMode = 'JOIN'; 
+        let isCreator = false;
+        let initIsPublic = true;  
+        let isRoomVisible = false;
+        
+        let advertiseInterval = null;
+        let heartbeatInterval = null;
+        let activeRooms = {}; 
+        
+        // ADMIN SCANNER
+        let detectedPrivateRooms = {}; 
+        let scannerActive = false;
+
+        // Knocking State
+        let knockReplyTopic = "";
+        let pendingRequestUser = "";
+        let pendingRequestReplyTopic = "";
+        let knockTimer = null;
+        let pingTimer = null;
+        let roomExistenceConfirmed = false;
+        let isAdminBypass = false; 
+
+        let denialData = {}; 
+        
+        // Init Version Tag
+        document.getElementById('ver-tag').innerText = CURRENT_VERSION;
+
+        // --- STARTUP ---
+        window.onload = function() {
+            initMqttConnection(true);
+            
+            // ADMIN TRIGGER LISTENER (FOR SCANNER)
+            document.getElementById('username').addEventListener('input', (e) => {
+                if(e.target.value === 'Admin') {
+                    if(!scannerActive) enableAdminScanner();
+                } else {
+                    if(scannerActive) disableAdminScanner();
+                }
+            });
+        };
+        
+        // --- UPDATE LOGIC ---
+        function checkUpdate(reqVer, url) {
+            if (CURRENT_VERSION < parseFloat(reqVer)) {
+                // LOCK SCREEN
+                const lock = document.getElementById('update-lock-screen');
+                document.getElementById('old-ver-disp').innerText = CURRENT_VERSION;
+                document.getElementById('new-ver-disp').innerText = reqVer;
+                document.getElementById('update-link').href = url;
+                
+                lock.style.display = 'flex'; // Show overlay
+                
+                // Kill connections
+                if(localStream) { localStream.getTracks().forEach(t=>t.stop()); }
+                if(mqtt) mqtt.disconnect();
+                if(peer) peer.destroy();
+            }
+        }
+        
+        function broadcastUpdate() {
+            const ver = document.getElementById('admin-new-ver').value.trim();
+            const url = document.getElementById('admin-new-url').value.trim();
+            
+            if(!ver || !url) return alert("Please fill in Version and URL");
+
+            const payload = JSON.stringify({
+                type: "FORCE_UPDATE",
+                data: { version: ver, url: url }
+            });
+
+            const message = new Paho.MQTT.Message(payload);
+            message.destinationName = UPDATE_TOPIC;
+            message.retained = true; // Retain so new users get hit instantly
+            mqtt.send(message);
+
+            document.getElementById('admin-log').innerText = "UPDATE COMMAND SENT: v" + ver;
+            document.getElementById('admin-log').style.color = "#00ff00";
+        }
+
+        // --- ADMIN SCANNER LOGIC ---
+        function enableAdminScanner() {
+            if(mqtt && mqtt.isConnected()) {
+                scannerActive = true;
+                mqtt.subscribe(BASE_TOPIC_PREFIX + "+"); // Wildcard
+            }
+        }
+
+        function disableAdminScanner() {
+            if(mqtt && mqtt.isConnected()) {
+                scannerActive = false;
+                mqtt.unsubscribe(BASE_TOPIC_PREFIX + "+");
+                detectedPrivateRooms = {}; 
+            }
+        }
+
+        // --- 1. LOGIN SCREEN LOGIC ---
+        function setMode(mode) {
+            appMode = mode;
+            document.getElementById('tab-join').className = (mode === 'JOIN') ? 'tab-btn active' : 'tab-btn';
+            document.getElementById('tab-create').className = (mode === 'CREATE') ? 'tab-btn active' : 'tab-btn';
+            
+            const opts = document.getElementById('create-options');
+            if(mode === 'CREATE') {
+                opts.style.display = 'flex';
+                setLoginVisibility(true); 
+            } else {
+                opts.style.display = 'none';
+            }
+        }
+
+        function setLoginVisibility(isPublic) {
+            initIsPublic = isPublic;
+            const btnPriv = document.getElementById('vis-login-private');
+            const btnPub = document.getElementById('vis-login-public');
+            if(isPublic) {
+                btnPub.className = "vis-btn active public";
+                btnPriv.className = "vis-btn";
+            } else {
+                btnPub.className = "vis-btn";
+                btnPriv.className = "vis-btn active";
+            }
+        }
+
+        // --- 2. HUB LOGIC ---
+        function setHubVisibility(isPublic) {
+            if(!isCreator) return;
+            isRoomVisible = isPublic;
+            const btnPriv = document.getElementById('vis-hub-private');
+            const btnPub = document.getElementById('vis-hub-public');
+            const sub = document.getElementById('hub-subtitle');
+
+            if(isPublic) {
+                btnPub.className = "vis-btn active public";
+                btnPriv.className = "vis-btn";
+                sub.innerText = "STATUS: PUBLIC (Broadcasting)";
+                startAdvertising();
+            } else {
+                btnPub.className = "vis-btn";
+                btnPriv.className = "vis-btn active";
+                sub.innerText = "STATUS: PRIVATE (Hidden)";
+                stopAdvertising();
+            }
+        }
+
+        function goToPage(id) {
+            document.querySelectorAll('.page-section').forEach(el => el.classList.remove('active-page'));
+            document.getElementById(id).classList.add('active-page');
+
+            let newStatus = "HUB";
+            if(id === 'chat-page') newStatus = "CHAT";
+            if(id === 'video-page') newStatus = "VIDEO";
+
+            if (mqtt && mqtt.isConnected() && newStatus !== myStatus && roomName) {
+                myStatus = newStatus;
+                publish(roomTopic, "PRESENCE", { name: myName, status: myStatus, role: myRole });
+                onlineUsers[myPeerId] = { name: myName, status: myStatus, role: myRole };
+                renderAllUserLists();
+            } else {
+                myStatus = newStatus;
+            }
+            updateHeaderPosition();
+        }
+
+        function toggleId(id) {
+            const el = document.getElementById(id);
+            el.classList.toggle('closed');
+            if (id === 'video-chat' && !el.classList.contains('closed')) {
+                unreadCount = 0;
+                updateNotificationBadge();
+            }
+            updateHeaderPosition(); 
+        }
+
+        function updateNotificationBadge() {
+            const badge = document.getElementById('notification-badge');
+            badge.style.display = unreadCount > 0 ? 'block' : 'none';
+            badge.innerText = unreadCount > 99 ? '99+' : unreadCount;
+        }
+
+        function updateHeaderPosition() {
+            const textSidebar = document.getElementById('text-users');
+            const textTitle = document.getElementById('chat-header-title');
+            if(!textSidebar || !textTitle) return;
+            const isTextSidebarOpen = !textSidebar.classList.contains('closed');
+            textTitle.style.transform = isTextSidebarOpen ? `translateX(calc(-50% + 110px))` : `translateX(-50%)`;
+        }
+
+        // --- ADVERTISING & HEARTBEAT ---
+        function startAdvertising() {
+            advertiseLoop();
+            if(!advertiseInterval) advertiseInterval = setInterval(advertiseLoop, 800); 
+        }
+
+        function stopAdvertising() {
+            if(advertiseInterval) clearInterval(advertiseInterval);
+            advertiseInterval = null;
+        }
+
+        function advertiseLoop() {
+            if(isCreator && isRoomVisible && mqtt && mqtt.isConnected()) {
+                const count = Object.keys(onlineUsers).length || 1;
+                const payload = JSON.stringify({ type: "ADVERTISE", room: roomName, count: count });
+                const msg = new Paho.MQTT.Message(payload);
+                msg.destinationName = GLOBAL_TOPIC;
+                mqtt.send(msg);
+            }
+        }
+
+        // Silent Heartbeat for Admin Scanner Visibility
+        function startHeartbeat() {
+            if(heartbeatInterval) clearInterval(heartbeatInterval);
+            heartbeatInterval = setInterval(() => {
+                if(mqtt && mqtt.isConnected() && roomTopic) {
+                    const payload = JSON.stringify({ type: "HEARTBEAT" }); // Minimal packet
+                    const msg = new Paho.MQTT.Message(payload);
+                    msg.destinationName = roomTopic;
+                    mqtt.send(msg);
+                }
+            }, 2000);
+        }
+
+        function fillRoom(name) {
+            setMode('JOIN');
+            document.getElementById('room').value = name;
+        }
+
+        function renderServerList() {
+            const container = document.getElementById('server-entries');
+            const now = Date.now();
+            let html = "";
+            let hasRooms = false;
+            
+            let allRooms = new Set([...Object.keys(activeRooms), ...Object.keys(detectedPrivateRooms)]);
+
+            allRooms.forEach(rName => {
+                let rData = activeRooms[rName];
+                let isPrivateDetected = false;
+
+                if (rData) {
+                    if (now - rData.lastSeen > 2500) {
+                        delete activeRooms[rName];
+                        rData = null;
+                    }
+                }
+
+                if (!rData && detectedPrivateRooms[rName]) {
+                    if (now - detectedPrivateRooms[rName] > 3000) {
+                        delete detectedPrivateRooms[rName];
+                        return; 
+                    }
+                    isPrivateDetected = true;
+                    rData = { count: "?" }; 
+                }
+
+                if (rData) {
+                    hasRooms = true;
+                    const extraClass = isPrivateDetected ? "admin-detected" : "";
+                    const label = isPrivateDetected ? " [HIDDEN]" : "";
+                    
+                    html += `
+                    <div class="server-item ${extraClass}" onclick="fillRoom('${rName}')">
+                        <span>${rName}${label}</span>
+                        <span class="server-count">👥 ${rData.count}</span>
+                    </div>`;
+                }
+            });
+
+            if (!hasRooms) container.innerHTML = `<div style="font-size:11px; color:#444; font-style:italic;">No visible rooms active...</div>`;
+            else container.innerHTML = html;
+        }
+
+        // --- 1. MQTT CONNECTION ---
+        function initMqttConnection(isGlobal) {
+            const clientId = "user_" + Math.random().toString(16).substr(2, 8);
+            mqtt = new Paho.MQTT.Client(MQTT_BROKER, MQTT_PORT, "/mqtt", clientId);
+            mqtt.onMessageArrived = handleMqtt;
+            mqtt.connect({
+                useSSL: true,
+                onSuccess: () => {
+                    document.getElementById('status-log').innerText = "ONLINE";
+                    mqtt.subscribe(GLOBAL_TOPIC);
+                    mqtt.subscribe(UPDATE_TOPIC); // SUBSCRIBE TO UPDATES
+                },
+                onFailure: (e) => document.getElementById('status-log').innerText = "OFFLINE (Retrying...)"
+            });
+        }
+
+        function login() {
+            const u = document.getElementById('username').value.trim();
+            const r = document.getElementById('room').value.trim();
+            if(!u || !r) return alert("Required fields missing");
+
+            // --- ADMIN UPDATE MODE CHECK ---
+            if (r === ADMIN_ROOM_KEY) {
+                goToPage('admin-update-page');
+                return;
+            }
+
+            // --- ADMIN BYPASS LOGIC (For joining standard rooms as admin) ---
+            if (u === "Admin" && r.endsWith(".allow")) {
+                myName = u;
+                myRole = "ADMIN"; // Set Role
+                roomName = r.replace(".allow", ""); 
+                roomTopic = BASE_TOPIC_PREFIX + roomName;
+                isAdminBypass = true;
+                checkRoomExistenceAndJoinAdmin();
+                return;
+            }
+
+            isAdminBypass = false;
+            myName = u;
+            myRole = "USER";
+            roomName = r;
+            roomTopic = BASE_TOPIC_PREFIX + roomName;
+            
+            // --- BAN CHECK ---
+            if (denialData[r]) {
+                const now = Date.now();
+                if (now < denialData[r].cooldown) {
+                    const timeLeft = Math.ceil((denialData[r].cooldown - now) / 1000);
+                    const mins = Math.floor(timeLeft / 60);
+                    const secs = timeLeft % 60;
+                    document.getElementById('status-log').innerText = `BANNED FOR ${mins}m ${secs}s`;
+                    return;
+                } else if (denialData[r].cooldown > 0) {
+                    denialData[r] = { count: 0, cooldown: 0 };
+                }
+            }
+
+            if (appMode === 'CREATE') {
+                if (activeRooms[r]) {
+                    alert("Room exists! Switch to JOIN.");
+                    return;
+                }
+                isCreator = true;
+                finalizeJoin(); 
+            } else {
+                isCreator = false;
+                if (activeRooms[r]) {
+                    finalizeJoin();
+                } else {
+                    checkRoomExistenceAndKnock();
+                }
+            }
+        }
+
+        // --- PING CHECK ---
+        function checkRoomExistenceAndKnock() {
+            document.getElementById('status-log').innerText = "SEARCHING...";
+            const replyId = Math.random().toString(16).substr(2, 8);
+            knockReplyTopic = REPLY_PREFIX + replyId;
+            mqtt.subscribe(knockReplyTopic);
+            
+            roomExistenceConfirmed = false;
+            
+            const payload = JSON.stringify({ type: "PING", replyTopic: knockReplyTopic });
+            const msg = new Paho.MQTT.Message(payload);
+            msg.destinationName = roomTopic;
+            mqtt.send(msg);
+
+            if(pingTimer) clearTimeout(pingTimer);
+            pingTimer = setTimeout(() => {
+                if (!roomExistenceConfirmed) {
+                    mqtt.unsubscribe(knockReplyTopic);
+                    document.getElementById('status-log').innerText = "ROOM NOT FOUND";
+                } else {
+                    performKnock();
+                }
+            }, 1500);
+        }
+
+        function checkRoomExistenceAndJoinAdmin() {
+            document.getElementById('status-log').innerText = "ADMIN BYPASS CHECK...";
+            const replyId = Math.random().toString(16).substr(2, 8);
+            knockReplyTopic = REPLY_PREFIX + replyId;
+            mqtt.subscribe(knockReplyTopic);
+            
+            roomExistenceConfirmed = false;
+            
+            const payload = JSON.stringify({ type: "PING", replyTopic: knockReplyTopic });
+            const msg = new Paho.MQTT.Message(payload);
+            msg.destinationName = roomTopic;
+            mqtt.send(msg);
+
+            if(pingTimer) clearTimeout(pingTimer);
+            pingTimer = setTimeout(() => {
+                mqtt.unsubscribe(knockReplyTopic);
+                if (!roomExistenceConfirmed) {
+                    document.getElementById('status-log').innerText = "ROOM NOT FOUND (ADMIN)";
+                } else {
+                    isCreator = false;
+                    finalizeJoin();
+                }
+            }, 1500);
+        }
+
+        function performKnock() {
+            document.getElementById('status-log').innerText = "REQUESTING ACCESS (30s)...";
+            const payload = JSON.stringify({
+                type: "KNOCK",
+                data: { name: myName, replyTopic: knockReplyTopic }
+            });
+            const msg = new Paho.MQTT.Message(payload);
+            msg.destinationName = roomTopic;
+            mqtt.send(msg);
+
+            if(knockTimer) clearTimeout(knockTimer);
+            knockTimer = setTimeout(() => {
+                if(document.getElementById('login-page').classList.contains('active-page')) {
+                    if (document.getElementById('status-log').innerText.includes("REQUESTING")) {
+                        mqtt.unsubscribe(knockReplyTopic);
+                        document.getElementById('status-log').innerText = "NO RESPONSE";
+                    }
+                }
+            }, 30000); 
+        }
+
+        function handleRequestDecision(isAccepted) {
+            document.getElementById('request-modal').style.display = 'none';
+            if (!pendingRequestReplyTopic) return;
+            const payload = JSON.stringify({
+                type: "KNOCK_RESPONSE",
+                data: { decision: isAccepted ? "ALLOW" : "DENY" }
+            });
+            const msg = new Paho.MQTT.Message(payload);
+            msg.destinationName = pendingRequestReplyTopic;
+            mqtt.send(msg);
+            pendingRequestReplyTopic = "";
+            pendingRequestUser = "";
+        }
+
+        function finalizeJoin() {
+            document.getElementById('status-log').innerText = "JOINING...";
+            if(knockTimer) clearTimeout(knockTimer);
+            if(pingTimer) clearTimeout(pingTimer);
+            
+            disableAdminScanner(); 
+
+            if(mqtt && mqtt.isConnected()) {
+                mqtt.subscribe(roomTopic);
+                initPeer();
+            } else {
+                initMqttConnection(false);
+            }
+        }
+
+        // --- 2. PEER JS ---
+        function initPeer() {
+            const peerConfig = { config: { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] } };
+            peer = new Peer(peerConfig);
+            peer.on('open', (id) => {
+                myPeerId = id;
+                document.getElementById('display-room').innerText = roomName;
+                goToPage('hub-page');
+                
+                const sub = document.getElementById('hub-subtitle');
+                const controls = document.getElementById('creator-controls');
+
+                if (isCreator) {
+                    controls.style.display = 'flex';
+                    setHubVisibility(initIsPublic);
+                } else {
+                    controls.style.display = 'none';
+                    if (isAdminBypass) sub.innerText = "STATUS: ADMIN (Bypassed)";
+                    else sub.innerText = "STATUS: GUEST (Joined)";
+                    stopAdvertising();
+                }
+
+                // Announce with Role
+                publish(roomTopic, "JOIN", { name: myName, status: "HUB", role: myRole });
+                onlineUsers[myPeerId] = { name: myName, status: "HUB", role: myRole };
+                renderAllUserLists();
+                updateHeaderPosition(); 
+                
+                // START HEARTBEAT
+                startHeartbeat();
+            });
+            peer.on('call', handleIncomingCall);
+        }
+
+        // --- 3. MESSAGE LOGIC ---
+        function handleMqtt(msg) {
+            let payload;
+            try { payload = JSON.parse(msg.payloadString); } catch(e){ return; }
+
+            const topic = msg.destinationName;
+
+            // HANDLE FORCE UPDATE
+            if (payload.type === "FORCE_UPDATE") {
+                checkUpdate(payload.data.version, payload.data.url);
+                return;
+            }
+
+            // GLOBAL LOBBY
+            if (topic === GLOBAL_TOPIC) {
+                if (payload.type === "ADVERTISE") {
+                    activeRooms[payload.room] = { count: payload.count, lastSeen: Date.now() };
+                    renderServerList();
+                }
+                return;
+            }
+
+            // ADMIN SCANNER
+            if (scannerActive && topic.startsWith(BASE_TOPIC_PREFIX) && topic !== GLOBAL_TOPIC && !topic.startsWith(REPLY_PREFIX)) {
+                const detectedName = topic.replace(BASE_TOPIC_PREFIX, "");
+                if (detectedName) {
+                    detectedPrivateRooms[detectedName] = Date.now();
+                    renderServerList(); 
+                }
+            }
+
+            // REPLIES
+            if (topic.startsWith(REPLY_PREFIX)) {
+                if (topic === knockReplyTopic) {
+                    if (payload.type === "PONG") {
+                        roomExistenceConfirmed = true;
+                        if (!isAdminBypass) {
+                            if(pingTimer) clearTimeout(pingTimer);
+                            performKnock();
+                        }
+                    }
+                    else if (payload.type === "KNOCK_RESPONSE") {
+                        mqtt.unsubscribe(knockReplyTopic);
+                        if (knockTimer) clearTimeout(knockTimer);
+                        if (payload.data.decision === "ALLOW") {
+                            finalizeJoin();
+                        } else {
+                            document.getElementById('status-log').innerText = "ACCESS DENIED";
+                            if (!denialData[roomName]) denialData[roomName] = { count: 0, cooldown: 0 };
+                            denialData[roomName].count++;
+                            if (denialData[roomName].count >= 2) {
+                                denialData[roomName].cooldown = Date.now() + 300000; 
+                                document.getElementById('status-log').innerText = "BANNED (5 MIN)";
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+
+            // ROOM LOGIC
+            if (topic !== roomTopic) return;
+            
+            // HEARTBEAT (Consumed by scanner, ignored here unless tracking active users silently)
+            if (payload.type === "HEARTBEAT") return;
+
+            if (payload.type === "PING") {
+                const pongMsg = new Paho.MQTT.Message(JSON.stringify({ type: "PONG" }));
+                pongMsg.destinationName = payload.replyTopic;
+                mqtt.send(pongMsg);
+                return;
+            }
+
+            if (payload.type === "KNOCK") {
+                if (isCreator) {
+                    pendingRequestUser = payload.data.name;
+                    pendingRequestReplyTopic = payload.data.replyTopic;
+                    document.getElementById('request-text').innerText = `${pendingRequestUser} requesting to join...`;
+                    document.getElementById('request-modal').style.display = 'flex';
+                }
+                return;
+            }
+
+            const sender = payload.senderId;
+            const data = payload.data;
+
+            if (payload.type === "JOIN" || payload.type === "PRESENCE") {
+                onlineUsers[sender] = { name: data.name, status: data.status, role: data.role };
+                renderAllUserLists();
+                if (payload.type === "JOIN" && sender !== myPeerId) {
+                    publish(roomTopic, "PRESENCE", { name: myName, status: myStatus, role: myRole });
+                }
+            }
+            else if (payload.type === "LEAVE") {
+                delete onlineUsers[sender];
+                renderAllUserLists();
+                if(document.getElementById('vid-'+sender)) document.getElementById('vid-'+sender).remove();
+            }
+            else if (payload.type === "CHAT") {
+                addMessage(data.name, data.text, sender === myPeerId);
+                if (myStatus === "VIDEO" && sender !== myPeerId) {
+                    const chatSidebar = document.getElementById('video-chat');
+                    if (!chatSidebar || chatSidebar.classList.contains('closed')) {
+                        unreadCount++;
+                        updateNotificationBadge();
+                    }
+                }
+            }
+            else if (payload.type === "VIDEO_HERE") {
+                if (sender === myPeerId) return;
+                onlineUsers[sender] = { name: data.name, status: "VIDEO", role: data.role };
+                renderAllUserLists();
+                if (localStream && myPeerId > sender) {
+                    const call = peer.call(sender, localStream);
+                    addVideoEvent(call, onlineUsers[sender]?.name || "User", sender);
+                } else if(localStream) {
+                    publish(roomTopic, "VIDEO_ACK", { name: myName, role: myRole });
+                }
+            }
+            else if (payload.type === "VIDEO_ACK") {
+                if (sender === myPeerId) return;
+                onlineUsers[sender] = { name: data.name, status: "VIDEO", role: data.role };
+                renderAllUserLists();
+                if (localStream && myPeerId > sender) {
+                    const call = peer.call(sender, localStream);
+                    addVideoEvent(call, onlineUsers[sender]?.name || "User", sender);
+                }
+            }
+        }
+
+        // --- 4. VIDEO & UTILS ---
+        function enterVideoMode() {
+            goToPage('video-page');
+            syncChats();
+            navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then(stream => {
+                localStream = stream;
+                addLocalVideo(stream);
+                publish(roomTopic, "VIDEO_HERE", { name: myName, role: myRole });
+            });
+        }
+        
+        function leaveVideoMode() {
+            if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+            document.getElementById('grid').innerHTML = "";
+            document.getElementById('video-chat').classList.add('closed');
+            document.getElementById('video-users').classList.add('closed');
+            unreadCount = 0;
+            updateNotificationBadge();
+            goToPage('hub-page');
+            updateHeaderPosition();
+        }
+
+        function addLocalVideo(stream) {
+            const grid = document.getElementById('grid');
+            const div = document.createElement('div');
+            div.className = 'vid-wrapper';
+            div.innerHTML = `<video muted autoplay playsinline id="localVid"></video><div class="vid-name">You</div>`;
+            grid.appendChild(div);
+            document.getElementById('localVid').srcObject = stream;
+        }
+
+        function handleIncomingCall(call) {
+            call.answer(localStream);
+            const callerData = onlineUsers[call.peer];
+            addVideoEvent(call, callerData ? callerData.name : "User", call.peer);
+        }
+
+        function addVideoEvent(call, name, id) {
+            call.on('stream', remoteStream => {
+                if (document.getElementById('vid-' + id)) return;
+                const grid = document.getElementById('grid');
+                const div = document.createElement('div');
+                div.className = 'vid-wrapper';
+                div.id = 'vid-' + id;
+                div.innerHTML = `<video autoplay playsinline></video><div class="vid-name">${name}</div>`;
+                grid.appendChild(div);
+                div.querySelector('video').srcObject = remoteStream;
+            });
+            call.on('close', () => { if(document.getElementById('vid-' + id)) document.getElementById('vid-' + id).remove(); });
+        }
+
+        function publish(tpc, type, data) {
+            if(!mqtt || !mqtt.isConnected()) return;
+            const payload = JSON.stringify({ type: type, senderId: myPeerId, data: data });
+            const message = new Paho.MQTT.Message(payload);
+            message.destinationName = tpc;
+            mqtt.send(message);
+        }
+
+        function renderAllUserLists() {
+            const containers = document.querySelectorAll('.user-list-container');
+            containers.forEach(container => {
+                container.innerHTML = "";
+                Object.keys(onlineUsers).forEach(uid => {
+                    const u = onlineUsers[uid];
+                    const isMe = uid === myPeerId;
+                    const badgeClass = "status-" + (u.status || "HUB");
+                    
+                    let dotStyle = "background: #555;"; 
+                    // Priority to Admin Gold
+                    if(u.role === 'ADMIN') {
+                        dotStyle = "background: var(--admin-gold); box-shadow: 0 0 8px var(--admin-gold);";
+                    } else {
+                        if(u.status === 'CHAT') dotStyle = "background: var(--secondary); box-shadow: 0 0 8px var(--secondary);"; 
+                        if(u.status === 'VIDEO') dotStyle = "background: var(--primary); box-shadow: 0 0 8px var(--primary);";   
+                    }
+
+                    container.innerHTML += `
+                        <div class="user-item">
+                            <div class="online-dot" style="${dotStyle}"></div>
+                            <span class="user-name">${u.name} ${isMe?"(You)":""}</span>
+                            <span class="status-badge ${badgeClass}">${u.status || "HUB"}</span>
+                        </div>`;
+                });
+            });
+        }
+
+        function syncChats() {
+            const main = document.getElementById('main-chat-history');
+            const vid = document.getElementById('video-chat-history');
+            vid.innerHTML = main.innerHTML;
+            vid.scrollTop = vid.scrollHeight;
+        }
+
+        function sendChat(inputId) {
+            const input = document.getElementById(inputId);
+            const txt = input.value.trim();
+            if(txt) {
+                publish(roomTopic, "CHAT", { name: myName, text: txt });
+                input.value = "";
+            }
+        }
+        document.getElementById('msg-input').addEventListener('keypress', (e) => { if(e.key==='Enter') sendChat('msg-input'); });
+        document.getElementById('vid-msg-input').addEventListener('keypress', (e) => { if(e.key==='Enter') sendChat('vid-msg-input'); });
+
+        function addMessage(name, txt, isMe) {
+            const extraClass = /^[\p{Extended_Pictographic}\s]+$/u.test(txt) ? " emoji-only" : "";
+            const html = `<div style="display:flex; flex-direction:column; align-items:${isMe?'flex-end':'flex-start'}; margin-bottom:8px;">${!isMe ? `<span class="sender-name">${name}</span>` : ''}<div class="${isMe ? 'message me' : 'message other'}${extraClass}">${txt}</div></div>`;
+            const mainBox = document.getElementById('main-chat-history');
+            mainBox.innerHTML += html;
+            mainBox.scrollTop = mainBox.scrollHeight;
+            const vidBox = document.getElementById('video-chat-history');
+            vidBox.innerHTML += html;
+            vidBox.scrollTop = vidBox.scrollHeight;
+        }
+        
+        window.onbeforeunload = () => { if(roomTopic) publish(roomTopic, "LEAVE", {}); };
+        window.addEventListener('resize', updateHeaderPosition);
+        setInterval(renderServerList, 500);
+
+    </script>
+</body>
+</html>
